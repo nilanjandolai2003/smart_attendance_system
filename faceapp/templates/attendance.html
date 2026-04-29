@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Mark Attendance</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 20px auto;
+            padding: 20px;
+            text-align: center;
+        }
+        #video {
+            border: 2px solid #007bff;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        #canvas {
+            border: 2px solid #28a745;
+            border-radius: 8px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 15px 30px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 10px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .status.success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .status.info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .nav-links {
+            margin-bottom: 20px;
+        }
+        .nav-links a {
+            display: inline-block;
+            margin: 0 10px;
+            padding: 10px 20px;
+            background-color: #6c757d;
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+        }
+        .nav-links a:hover {
+            background-color: #545b62;
+        }
+    </style>
+</head>
+<body>
+    <h2>Mark Your Attendance</h2>
+    
+    <div class="nav-links">
+        <a href="{% url 'register' %}">Register New Student</a>
+        <a href="{% url 'admin_dashboard' %}">View Dashboard</a>
+    </div>
+
+    <div id="status-message" class="status" style="display: none;"></div>
+    
+    <video id="video" width="640" height="480" autoplay></video>
+    <br>
+    <button id="capture-btn" onclick="capture()">Mark Attendance</button>
+    <button id="retake-btn" onclick="retake()" style="display: none;">Retake Photo</button>
+    
+    <canvas id="canvas" width="640" height="480" style="display:none;"></canvas>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const captureBtn = document.getElementById('capture-btn');
+        const retakeBtn = document.getElementById('retake-btn');
+        const statusMessage = document.getElementById('status-message');
+
+        // Initialize camera
+        navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => { 
+                video.srcObject = stream; 
+                showStatus('Camera ready! Click "Mark Attendance" to take your photo.', 'info');
+            })
+            .catch(err => {
+                showStatus('Error accessing camera: ' + err.message, 'error');
+            });
+
+        function showStatus(message, type) {
+            statusMessage.textContent = message;
+            statusMessage.className = 'status ' + type;
+            statusMessage.style.display = 'block';
+        }
+
+        function hideStatus() {
+            statusMessage.style.display = 'none';
+        }
+
+        function capture() {
+            // Disable button to prevent multiple clicks
+            captureBtn.disabled = true;
+            captureBtn.textContent = 'Processing...';
+            
+            // Draw current video frame to canvas
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg');
+            
+            // Show captured image
+            canvas.style.display = 'block';
+            video.style.display = 'none';
+            retakeBtn.style.display = 'inline-block';
+            
+            // Send to server
+            fetch('{% url "mark_attendance" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-CSRFToken': '{{ csrf_token }}'
+                },
+                body: 'image_data=' + encodeURIComponent(dataUrl)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    if (data.already_marked) {
+                        showStatus(`Welcome back, ${data.name}! Your attendance was already marked today.`, 'info');
+                    } else {
+                        showStatus(`Attendance marked successfully for ${data.name} (${data.roll_no})!`, 'success');
+                    }
+                } else {
+                    showStatus('Error: ' + data.error, 'error');
+                }
+            })
+            .catch(error => {
+                showStatus('Network error: ' + error.message, 'error');
+            })
+            .finally(() => {
+                captureBtn.disabled = false;
+                captureBtn.textContent = 'Mark Attendance';
+            });
+        }
+
+        function retake() {
+            // Hide captured image and show video again
+            canvas.style.display = 'none';
+            video.style.display = 'block';
+            retakeBtn.style.display = 'none';
+            hideStatus();
+        }
+    </script>
+</body>
+</html>
